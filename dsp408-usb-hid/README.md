@@ -25,8 +25,9 @@ aarch64-w64-mingw32-clang -O2 -shared -static -s -Ihidapi -Iwindows \
 The Windows resources include the upstream BSD license in
 `META-INF/LICENSE-HIDAPI-BSD.txt`.
 
-Build from the DSP408 workspace with the Maven reactor. A standalone checkout
-can install the protocol and USB artifacts in this order.
+Build from the DSP408 workspace with the Maven reactor. From the root of a
+standalone protocol checkout, install the protocol and USB artifacts in this
+order.
 
 ```sh
 mvn -B -ntp install
@@ -47,14 +48,13 @@ try (var dsp = DspUsbTransport.open(Optional.empty())) {
 }
 ```
 
-An empty selector opens the only supported device. Pass a device path or a
-stable udev symlink on Linux. On Windows, pass the `hid:` selector from
+An empty selector opens the only supported device. Pass an absolute HID node
+path or udev symlink on Linux. On Windows, pass the `hid:` selector from
 `DspUsbDevice.selector()` when several devices are attached. Windows
 discovery lists candidate interfaces and verifies the report layout on open.
-On Linux, the calling account
-needs read and write access to the HID node. For a bench test on a known
-node, a local administrator can grant access for that connection. Replace
-the path with the one reported by device discovery.
+On Linux, the calling account needs read and write access to the HID node.
+For a bench test on a known node, a local administrator can grant access
+for that connection. Replace the path with the one reported by device discovery.
 
 ```sh
 sudo setfacl -m "u:$(id -un):rw" /dev/hidraw6
@@ -66,6 +66,9 @@ to its pending exchange. Encoded frames fit in one 64-byte report.
 
 ## Raider and Karaf
 
+From the [Raider checkout](https://github.com/DoctorRemoteControl/dsp-raider)
+after building it with Java 21 and Maven, run these commands.
+
 ```sh
 java -jar target/dsp-raider.jar usb-devices
 java -jar target/dsp-raider.jar identify --transport usb
@@ -74,14 +77,16 @@ java -jar target/dsp-raider.jar dump --transport usb --out snapshot.json
 
 Set `dsp.transport=usb` in static Karaf configuration. Enter the optional
 `dsp.usb.device` as a local hidraw path on Linux or a `hid:` selector on
-Windows. In managed
-mode the equivalent registration body is
-`{"id":"fir-usb","transport":"usb","library":"fir408"}`. The optional
-`usbDevice` field selects a device path. Existing configurations default to
-TCP. The USB application paths cover identification, configuration reads and
+Windows. In managed mode the equivalent registration body is
+`{"id":"fir-usb","transport":"usb","library":"fir408"}`. Use the optional
+`usbDevice` field for the same Linux path or Windows selector. Existing
+configurations default to TCP. The USB application paths cover
+identification, configuration reads and
 controller metering. On Linux, Raider and Karaf support Out8 gain on FIR408
 V0113P through an explicit write call followed by an ACK check and device
 readback. The Windows backend supports read workflows.
 The regular transport methods accept session and read commands.
 
-Current hardware verification status is recorded in the Controller USB plan.
+Linux bench tests confirmed configuration reads on DSP408 V0104 and FIR408
+V0113P. Windows CI checks that HIDAPI loads and enumeration completes.
+An exchange with an attached DSP under native Windows remains unverified.
