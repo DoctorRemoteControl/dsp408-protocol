@@ -8,6 +8,8 @@
     <properties>
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- Keep bnd from copying resource files onto themselves when the Maven path contains aliases. -->
+        <bnd.outputDirectory>${project.build.directory}/bnd</bnd.outputDirectory>
     </properties>
     <dependencies>
         <dependency>
@@ -79,6 +81,8 @@
                     </execution>
                 </executions>
                 <configuration>
+                    <outputDir>${bnd.outputDirectory}</outputDir>
+                    <manifestPath>${bnd.outputDirectory}/META-INF/MANIFEST.MF</manifestPath>
                     <bnd><![CDATA[
 Bundle-SymbolicName: de.drremote.dsp408.usb.hid
 Export-Package: de.drremote.dsp408.usb.hid;version=0.1.0
@@ -90,8 +94,9 @@ Export-Package: de.drremote.dsp408.usb.hid;version=0.1.0
                 <artifactId>maven-jar-plugin</artifactId>
                 <version>3.4.2</version>
                 <configuration>
+                    <classesDirectory>${bnd.outputDirectory}</classesDirectory>
                     <archive>
-                        <manifestFile>${project.build.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
+                        <manifestFile>${bnd.outputDirectory}/META-INF/MANIFEST.MF</manifestFile>
                     </archive>
                 </configuration>
             </plugin>
