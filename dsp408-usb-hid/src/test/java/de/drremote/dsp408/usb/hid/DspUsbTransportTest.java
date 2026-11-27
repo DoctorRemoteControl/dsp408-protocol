@@ -1,0 +1,170 @@
+package de.drremote.dsp408.usb.hid;
+
+import de.drremote.dsp408.protocol.DspFrameCodec;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DspUsbTransportTest {
+    private static final HexFormat HEX = HexFormat.of();
+
+    @Test
+    void sendsOneUnnumberedReportForEachHandshakeCommand() throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle)) {
+            for (String example : new String[]{"100200010110100311", "100200010113100312"}) {
+                byte[] frame = HEX.parseHex(example);
+                assertArrayEquals(frame, transport.writePayload(Arrays.copyOfRange(frame, 2, 6)));
+                assertArrayEquals(Arrays.copyOf(frame, 64), handle.written);
+            }
+            assertThrows(IllegalArgumentException.class, () -> transport.writePayload(new byte[60]));
+            assertEquals(2, handle.writes);
+        }
+        assertTrue(handle.closed);
+    }
+
+    @Test
+    void ignoresInvalidReportsAndUsesInnerLengthIgnoringPadding() throws Exception {
+        var handle = new FakeHandle();
+        byte[] payload = HEX.parseHex("0100021041");
+        byte[] frame = DspFrameCodec.encode(payload);
+        byte[] badChecksum = Arrays.copyOf(frame, 64);
+        badChecksum[frame.length - 1] ^= 1;
+        byte[] badTrailer = Arrays.copyOf(frame, 64);
+        badTrailer[frame.length - 2] ^= 1;
+        byte[] badLength = Arrays.copyOf(frame, 64);
+        badLength[4] = (byte) 255;
+        byte[] good = Arrays.copyOf(frame, 64);
+        Arrays.fill(good, frame.length, good.length, (byte) 0xff);
+        byte[] echoedRequest = Arrays.copyOf(DspFrameCodec.encode(HEX.parseHex("00010110")), 64);
+        handle.input.addAll(Arrays.asList(badChecksum, badTrailer, badLength, echoedRequest, good));
+        try (var transport = new UsbReportTransport(handle)) {
+            assertArrayEquals(payload, transport.readFrame(Duration.ofSeconds(1)).orElseThrow().payload());
+            assertTrue(transport.readFrame(Duration.ofMillis(1)).isEmpty());
+        }
+    }
+
+    @Test
+    void decodesFir408WireFramesObservedOnUsb() throws Exception {
+        var handle = new FakeHandle();
+        // The inner frames were captured on V0113P. Replace the report tails,
+        // which contained residual device data, with synthetic padding.
+        var frames = List.of(
+                "10020100021033100321",
+                "100201000e1346495234303820563031313350100359",
+                "100201000101100300");
+        for (String captured : frames) {
+            byte[] frame = HEX.parseHex(captured);
+            byte[] report = Arrays.copyOf(frame, 64);
+            Arrays.fill(report, frame.length, report.length, (byte) 0xA5);
+            handle.input.add(report);
+        }
+        try (var transport = new UsbReportTransport(handle)) {
+            for (String captured : frames) {
+                var decoded = transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+                assertTrue(decoded.checksumValid());
+                assertArrayEquals(HEX.parseHex(captured), decoded.raw());
+            }
+        }
+    }
+
+    @Test
+    void rejectsParameterWritesBeforeNativeIo() throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> transport.writePayload(HEX.parseHex("000103350001")));
+            assertEquals(0, handle.writes);
+        }
+    }
+
+    @Test
+    void permitsOnlyTheExplicitOut8GainPathAfterAValidatedFir408Identity() throws Exception {
+        var handle = new FakeHandle();
+        byte[] gain = HEX.parseHex("000104340b1301");
+        try (var transport = new UsbReportTransport(handle)) {
+            assertThrows(IllegalArgumentException.class, () -> transport.writeOut8Gain(gain));
+            assertEquals(0, handle.writes);
+            transport.writePayload(HEX.parseHex("00010113"));
+            byte[] identity = HEX.parseHex("100201000e1346495234303820563031313350100359");
+            handle.input.add(Arrays.copyOf(identity, 64));
+            assertTrue(transport.readFrame(Duration.ofSeconds(1)).orElseThrow().checksumValid());
+            assertThrows(IllegalArgumentException.class, () -> transport.writePayload(gain));
+            assertThrows(IllegalArgumentException.class,
+                    () -> transport.writeOut8Gain(HEX.parseHex("000104340a1301")));
+            assertThrows(IllegalArgumentException.class,
+                    () -> transport.writeOut8Gain(HEX.parseHex("000104340b9101")));
+            assertEquals(1, handle.writes);
+            assertArrayEquals(DspFrameCodec.encode(gain), transport.writeOut8Gain(gain));
+            assertArrayEquals(Arrays.copyOf(DspFrameCodec.encode(gain), 64), handle.written);
+
+            transport.writePayload(HEX.parseHex("00010113"));
+            byte[] other = DspFrameCodec.encode(HEX.parseHex("0100051354455354"));
+            handle.input.add(Arrays.copyOf(other, 64));
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertThrows(IllegalArgumentException.class, () -> transport.writeOut8Gain(gain));
+            assertEquals(3, handle.writes);
+        }
+    }
+
+    @Test
+    void readOnlyHostCanReadFirIdentityAndCannotWriteGain() throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle, false)) {
+            transport.writePayload(HEX.parseHex("00010113"));
+            byte[] identity = HEX.parseHex("100201000e1346495234303820563031313350100359");
+            handle.input.add(Arrays.copyOf(identity, 64));
+            assertArrayEquals(identity, transport.readFrame(Duration.ofSeconds(1)).orElseThrow().raw());
+            assertThrows(IllegalArgumentException.class,
+                    () -> transport.writeOut8Gain(HEX.parseHex("000104340b1301")));
+            assertEquals(1, handle.writes);
+        }
+    }
+
+    @Test
+    void surfacesUnplugAndClosesNativeHandleExactlyOnce() throws Exception {
+        var handle = new FakeHandle();
+        handle.disconnected = true;
+        var transport = new UsbReportTransport(handle);
+        assertThrows(IOException.class, () -> transport.readFrame(Duration.ofMillis(50)));
+        assertTrue(handle.closed);
+        transport.close();
+        assertThrows(IOException.class, () -> transport.writePayload(HEX.parseHex("00010110")));
+    }
+
+    private static final class FakeHandle implements HidHandle {
+        final ArrayDeque<byte[]> input = new ArrayDeque<>();
+        byte[] written;
+        int writes;
+        boolean closed;
+        boolean disconnected;
+
+        @Override
+        public int read(byte[] buffer, int timeoutMillis) throws IOException {
+            if (disconnected) throw new IOException("Device disconnected");
+            byte[] report = input.poll();
+            if (report == null) return 0;
+            System.arraycopy(report, 0, buffer, 0, report.length);
+            return report.length;
+        }
+
+        @Override
+        public void write(byte[] report) {
+            written = report.clone();
+            writes++;
+        }
+
+        @Override
+        public void close() {
+            assertFalse(closed);
+            closed = true;
+        }
+    }
+}

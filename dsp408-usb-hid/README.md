@@ -1,0 +1,87 @@
+# DSP408 USB HID transport
+
+`de.drremote:dsp408-usb-hid:0.1.0-SNAPSHOT` provides a Java 21 API and a
+Karaf bundle for Linux and Windows. The Linux backend uses hidraw and the
+Windows backend uses the bundled Windows HIDAPI DLL. Both exchange complete
+DSP frames with the shared `dsp408-protocol` codec.
+
+## Bundled Windows library
+
+The Windows DLLs use [HIDAPI 0.16.0](https://github.com/libusb/hidapi/releases/tag/hidapi-0.16.0).
+This release handles synchronous completion of output reports and drains
+pending reads before closing a Windows handle. Linux uses the HIDAPI build
+bundled by hid4java 0.8.0.
+
+The x86 and x64 DLLs come from the published `hidapi-win.zip`. Its SHA-256 is
+`ba51f9953914bb5071e8ca7b264271564f186d12f6e6c530f08c61f62e7fab3e`.
+The ARM64 DLL was built from commit `750c87abb03282a237297052b84522e6bb3c0616`
+with LLVM-MinGW 20261117. Run this command from the upstream source root.
+
+```sh
+aarch64-w64-mingw32-clang -O2 -shared -static -s -Ihidapi -Iwindows \
+  windows/hid.c -o hidapi.dll
+```
+
+The Windows resources include the upstream BSD license in
+`META-INF/LICENSE-HIDAPI-BSD.txt`.
+
+Build from the DSP408 workspace with the Maven reactor. A standalone checkout
+can install the protocol and USB artifacts in this order.
+
+```sh
+mvn -B -ntp install
+mvn -B -ntp -f dsp408-usb-hid/pom.xml install
+```
+
+## Java use
+
+```java
+import java.time.Duration;
+import java.util.Optional;
+import de.drremote.dsp408.usb.hid.DspUsbTransport;
+
+var devices = DspUsbTransport.listDevices();
+try (var dsp = DspUsbTransport.open(Optional.empty())) {
+    dsp.writePayload(new byte[]{0x00, 0x01, 0x01, 0x10});
+    System.out.println(dsp.readFrame(Duration.ofSeconds(1)));
+}
+```
+
+An empty selector opens the only supported device. Pass a device path or a
+stable udev symlink on Linux. On Windows, pass the `hid:` selector from
+`DspUsbDevice.selector()` when several devices are attached. Windows
+discovery lists candidate interfaces and verifies the report layout on open.
+On Linux, the calling account
+needs read and write access to the HID node. For a bench test on a known
+node, a local administrator can grant access for that connection. Replace
+the path with the one reported by device discovery.
+
+```sh
+sudo setfacl -m "u:$(id -un):rw" /dev/hidraw6
+```
+
+Use one active application session per device. The transport supplies a
+validated frame, and the caller matches its command and any block selector
+to its pending exchange. Encoded frames fit in one 64-byte report.
+
+## Raider and Karaf
+
+```sh
+java -jar target/dsp-raider.jar usb-devices
+java -jar target/dsp-raider.jar identify --transport usb
+java -jar target/dsp-raider.jar dump --transport usb --out snapshot.json
+```
+
+Set `dsp.transport=usb` in static Karaf configuration. Enter the optional
+`dsp.usb.device` as a local hidraw path on Linux or a `hid:` selector on
+Windows. In managed
+mode the equivalent registration body is
+`{"id":"fir-usb","transport":"usb","library":"fir408"}`. The optional
+`usbDevice` field selects a device path. Existing configurations default to
+TCP. The USB application paths cover identification, configuration reads and
+controller metering. On Linux, Raider and Karaf support Out8 gain on FIR408
+V0113P through an explicit write call followed by an ACK check and device
+readback. The Windows backend supports read workflows.
+The regular transport methods accept session and read commands.
+
+Current hardware verification status is recorded in the Controller USB plan.
