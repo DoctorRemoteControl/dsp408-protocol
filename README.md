@@ -12,12 +12,14 @@ in the respective consumers.
 From the library directory:
 
 ```bash
-mvn -B -ntp verify
 mvn -B -ntp install
+mvn -B -ntp -f dsp408-usb-hid/pom.xml verify
 ```
 
-`verify` checks and packages. `install` also makes the library available in the
-local Maven repository. The workspace reactor builds it before its consumers.
+The first command verifies and installs the wire library in the local Maven
+repository. The second checks and packages the [USB HID module](dsp408-usb-hid/README.md).
+Use `install` for the HID module to make it available to a standalone consumer.
+The workspace reactor builds both modules before their consumers.
 See the [multi-project build instructions](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building).
 
 Maven coordinate: `de.drremote:dsp408-protocol:0.1.0-SNAPSHOT`. The JAR is also
@@ -27,10 +29,10 @@ an OSGi bundle and exports `de.drremote.dsp408.protocol` with package version
 ## Automated verification
 
 The [GitHub Actions workflow](.github/workflows/verify.yml) prepares a
-Java 21 verification build on pushes, pull requests and manual runs. It uses
-pinned action revisions and a fresh temporary Maven repository without a
-dependency cache. Automated tests use synthetic frames and saved data, with
-no physical DSP connection.
+Java 21 verification build on Linux and Windows for pushes, pull requests and
+manual runs. It uses pinned action revisions and a fresh temporary Maven
+repository. Frame tests use synthetic or saved data. The Windows job also
+loads the packaged HID library and enumerates interfaces without opening a DSP.
 
 Source repository: [DoctorRemoteControl/dsp408-protocol](https://github.com/DoctorRemoteControl/dsp408-protocol).
 [GitHub Actions](https://github.com/DoctorRemoteControl/dsp408-protocol/actions/workflows/verify.yml)

@@ -11,7 +11,10 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - name: Check out protocol source
@@ -26,7 +29,12 @@ jobs:
           java-version: '21'
           overwrite-settings: false
 
-      - name: Verify
+      - name: Verify the wire protocol and install it for HID tests
         env:
           MAVEN_OPTS: -Dmaven.repo.local=${{ runner.temp }}/dsp408-m2
-        run: mvn -B -ntp verify
+        run: mvn -B -ntp install
+
+      - name: Verify the USB HID module
+        env:
+          MAVEN_OPTS: -Dmaven.repo.local=${{ runner.temp }}/dsp408-m2
+        run: mvn -B -ntp -f dsp408-usb-hid/pom.xml verify

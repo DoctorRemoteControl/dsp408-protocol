@@ -1,6 +1,8 @@
 package de.drremote.dsp408.usb.hid;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import java.io.IOException;
 import java.util.HexFormat;
@@ -13,6 +15,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class WindowsDspUsbTest {
     private static final String PATH = "\\\\?\\hid#vid_0168&pid_0821#fixture#{00000000-0000-0000-0000-000000000000}";
     private static final String SELECTOR = "hid:376d5e47998a991986857b61b2f6e8b75ebc9bff865e9ea1adab22fdd001934c";
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    void nativeEnumerationLoadsThePackagedWindowsLibrary() throws IOException {
+        var devices = DspUsbTransport.listDevices();
+        for (var device : devices) {
+            assertTrue(device.selector().matches("hid:[0-9a-f]{64}"));
+        }
+    }
 
     @Test
     void windowsSelectionUsesTheEnumeratedInterfaceAndRejectsAmbiguity() throws Exception {
