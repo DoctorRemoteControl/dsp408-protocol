@@ -17,8 +17,8 @@ mvn -B -ntp install
 ```
 
 `verify` checks and packages. `install` also makes the library available in the
-local Maven repository. Alternatively, the [multi-project build instructions](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building) builds
-it in the reactor before all consumers.
+local Maven repository. The workspace reactor builds it before its consumers.
+See the [multi-project build instructions](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/DEVELOPMENT.md#building).
 
 Maven coordinate: `de.drremote:dsp408-protocol:0.1.0-SNAPSHOT`. The JAR is also
 an OSGi bundle and exports `de.drremote.dsp408.protocol` with package version
@@ -34,9 +34,10 @@ no physical DSP connection.
 
 Source repository: [DoctorRemoteControl/dsp408-protocol](https://github.com/DoctorRemoteControl/dsp408-protocol).
 [GitHub Actions](https://github.com/DoctorRemoteControl/dsp408-protocol/actions/workflows/verify.yml)
-records the result for each published revision. Raider and the proxy
-each lock this library's source commit in `ci/protocol-revision`, check out
-that exact revision and install it before their own builds. This repository
+records the result for each published revision. Raider, the proxy and
+open-DSP-408 record this library's source revision in their respective
+`ci/protocol-revision` files. Each consumer's CI builds against its pinned
+revision. This repository
 does not currently publish a Maven package. No license file has been selected.
 
 ## Choosing the right API
@@ -56,5 +57,10 @@ retain the faulty frame as such. A `10 03` byte sequence inside the payload
 is not a premature frame terminator. The incremental decoder buffers at most
 263 bytes.
 
-Integration, Karaf feature and dependency direction:
+The same framing API carries DSP408 V0104 and FIR408 V0113P replies.
+Consumers choose the firmware-specific block range and field offsets after
+reading the device identity. In particular, the final block contains 48
+configuration bytes on V0104 and six on V0113P.
+
+See the Karaf feature wiring and dependency direction in the
 [Workspace architecture](https://github.com/DoctorRemoteControl/dsp-raider/blob/main/docs/ARCHITECTURE.md).
