@@ -23,7 +23,9 @@ aarch64-w64-mingw32-clang -O2 -shared -static -s -Ihidapi -Iwindows \
 ```
 
 The Windows resources include the upstream BSD license in
-`META-INF/LICENSE-HIDAPI-BSD.txt`.
+`META-INF/LICENSE-HIDAPI-BSD.txt`. The bundled hid4java classes retain their
+[MIT license](https://github.com/gary-rowe/hid4java/blob/hid4java-0.8.0/LICENSE)
+in `META-INF/LICENSE-HID4JAVA-MIT.txt`.
 
 Build from the DSP408 workspace with the Maven reactor. From the root of a
 standalone protocol checkout, install the protocol and USB artifacts in this
