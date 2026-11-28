@@ -25,5 +25,7 @@ class HidApiResourcesTest {
         }
         assertTrue(Files.size(classes.resolve("META-INF/LICENSE-HIDAPI-BSD.txt")) > 0);
         assertTrue(Files.size(classes.resolve("META-INF/LICENSE-HID4JAVA-MIT.txt")) > 0);
+        assertTrue(Files.size(classes.resolve("META-INF/LICENSE-HIDAPI-ARM64-MINGW-W64.txt")) > 0);
+        assertTrue(Files.size(classes.resolve("META-INF/LICENSE-HIDAPI-ARM64-LLVM-COMPILER-RT.txt")) > 0);
     }
 }

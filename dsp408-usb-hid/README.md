@@ -14,18 +14,35 @@ bundled by hid4java 0.8.0.
 
 The x86 and x64 DLLs come from the published `hidapi-win.zip`. Its SHA-256 is
 `ba51f9953914bb5071e8ca7b264271564f186d12f6e6c530f08c61f62e7fab3e`.
-The ARM64 DLL was built from commit `750c87abb03282a237297052b84522e6bb3c0616`
-with LLVM-MinGW 20261117. Run this command from the upstream source root.
+The ARM64 DLL was built from HIDAPI commit `750c87abb03282a237297052b84522e6bb3c0616`
+using `llvm-mingw-20261117-ucrt-ubuntu-22.04-x86_64.tar.xz` (SHA-256
+`e7a15a49a2ea95e9f3d8a9d0cfabe5052a4b10fb4777cc54de5a8c27b64bb701`).
+[HIDAPI source](https://github.com/libusb/hidapi/tree/750c87abb03282a237297052b84522e6bb3c0616) ·
+[LLVM-MinGW release](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261117)
+
+Run this command from the HIDAPI source root with the toolchain on `PATH`.
+The output basename and fixed PE timestamp reproduce the shipped DLL.
 
 ```sh
 aarch64-w64-mingw32-clang -O2 -shared -static -s -Ihidapi -Iwindows \
-  windows/hid.c -o hidapi.dll
+  windows/hid.c -Wl,--Xlink=/timestamp:1795817410 -o hidapi-arm64.dll
 ```
+
+The result has SHA-256 `38d216e5c20de54d316855ae2f75d9b631c72e24126f08e0c40f4944f94475f0`.
+The JAR stores it at `win32-aarch64/hidapi.dll`.
 
 The Windows resources include the upstream BSD license in
 `META-INF/LICENSE-HIDAPI-BSD.txt`. The bundled hid4java classes retain their
 [MIT license](https://github.com/gary-rowe/hid4java/blob/hid4java-0.8.0/LICENSE)
 in `META-INF/LICENSE-HID4JAVA-MIT.txt`.
+
+The ARM64 link includes MinGW-w64 CRT code. The JAR includes the full upstream
+runtime notice as `META-INF/LICENSE-HIDAPI-ARM64-MINGW-W64.txt`.
+[MinGW-w64 runtime notice at the toolchain revision](https://github.com/mingw-w64/mingw-w64/blob/41eb042358a52011b35350392130dcdc94a8ead8/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt)
+
+The ARM64 link also includes LLVM compiler-rt's `__chkstk` builtin. The JAR
+includes its license as `META-INF/LICENSE-HIDAPI-ARM64-LLVM-COMPILER-RT.txt`.
+[LLVM compiler-rt license at the toolchain revision](https://github.com/llvm/llvm-project/blob/5b10d2d74929eae78912771222c9855af97496f4/compiler-rt/LICENSE.TXT)
 
 Build from the DSP408 workspace with the Maven reactor. From the root of a
 standalone protocol checkout, install the protocol and USB artifacts in this
