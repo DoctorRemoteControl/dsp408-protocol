@@ -66,7 +66,7 @@ public interface DspUsbTransport extends AutoCloseable {
     /** True after a supported DSP408 or FIR408 identity reply on a selected HID endpoint. */
     default boolean supportsProcessingWrites() { return false; }
 
-    /** Sends one validated FIR gain (Linux), PEQ, gate, compressor or limiter record. The caller checks ACK and device readback. */
+    /** Sends one validated FIR gain (Linux), output crossover, FIR/IIR mode, PEQ or dynamics record. The caller checks ACK and device readback. */
     default byte[] writeProcessing(byte[] payload) throws IOException {
         throw new IllegalArgumentException("Checked processing writes are unavailable on this USB transport");
     }

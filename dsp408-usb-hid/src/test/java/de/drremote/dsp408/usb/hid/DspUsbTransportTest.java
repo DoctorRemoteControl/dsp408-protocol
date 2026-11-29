@@ -243,6 +243,28 @@ class DspUsbTransportTest {
         }
     }
 
+    @Test
+    void firFiltersValidatePayloadsOnlyOnTheExactFirProfile() throws Exception {
+        for (boolean fir : new boolean[]{true, false}) {
+            var handle = new FakeHandle();
+            try (var transport = new UsbReportTransport(handle, false, "usb:fixture")) {
+                transport.writePayload(HEX.parseHex("00010113"));
+                queueIdentity(handle, fir ? "FIR408 V0113P" : "DSP408 V0104");
+                transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+                for (String hex : new String[]{"0001034c0401", "000106320aaa000a24", "000106310b2c010014"}) {
+                    byte[] payload = HEX.parseHex(hex);
+                    assertThrows(IllegalArgumentException.class, () -> transport.writePayload(payload));
+                    if (fir) assertArrayEquals(DspFrameCodec.encode(payload), transport.writeProcessing(payload));
+                    else assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(payload));
+                }
+                for (String hex : new String[]{"0001034c0402","0001034c0301","000106320aaa001524","000106310baa001425",
+                        "00010a4b05030aaa002c011800","00010a4b06030aaa002c011800", "00010a4b05040aaa002c011800","00010a4b05030aaa002c011900"}) {
+                    assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(HEX.parseHex(hex)));
+                }
+            }
+        }
+    }
+
     private static void queueIdentity(FakeHandle handle, String version) {
         byte[] name = version.getBytes(StandardCharsets.US_ASCII);
         byte[] payload = new byte[name.length + 4];

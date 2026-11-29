@@ -12,6 +12,9 @@ final class UsbProcessingCommand {
         if (channel > 11) return false;
         boolean input = channel < 4;
         return switch (command[3]) {
+            case 0x31, 0x32 -> fir && !input && command.length == 9 && word(command, 5) <= 300
+                    && Byte.toUnsignedInt(command[7]) <= 20 && Byte.toUnsignedInt(command[8]) <= 36;
+            case 0x4c -> fir && !input && command.length == 6 && Byte.toUnsignedInt(command[5]) <= 1;
             case 0x34 -> fir && command.length == 7 && word(command, 5) <= 400;
             case 0x33 -> command.length == 13 && Byte.toUnsignedInt(command[5]) < (input ? 8 : 9)
                     && word(command, 6) <= 240 && word(command, 8) <= 300
