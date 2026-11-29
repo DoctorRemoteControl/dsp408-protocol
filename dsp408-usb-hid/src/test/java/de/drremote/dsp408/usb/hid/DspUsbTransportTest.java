@@ -183,6 +183,37 @@ class DspUsbTransportTest {
         }
     }
 
+    @Test
+    void checkedProcessingMatchesTheRequestedIdentityAndRecordShape() throws Exception {
+        byte[] peq = HEX.parseHex("00010a330b087800aa00150001");
+        byte[] firLimiter = HEX.parseHex("00010c3f0b0f00090013000000a000");
+        byte[] classicLimiter = HEX.parseHex("00010a3f0b090013000000a000");
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle, true, "usb:fixture")) {
+            assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(peq));
+            for (String firmware : List.of("FIR408 V0113P", "DSP408 V0104", "FIR408 V0115P")) {
+                transport.writePayload(HEX.parseHex("00010113"));
+                queueIdentity(handle, firmware);
+                transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+                boolean fir = firmware.equals("FIR408 V0113P");
+                assertThrows(IllegalArgumentException.class, () -> transport.writePayload(peq));
+                if (firmware.equals("FIR408 V0115P")) {
+                    assertFalse(transport.supportsProcessingWrites());
+                    assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(peq));
+                    continue;
+                }
+                assertTrue(transport.supportsProcessingWrites());
+                assertArrayEquals(DspFrameCodec.encode(peq), transport.writeProcessing(peq));
+                byte[] limiter = fir ? firLimiter : classicLimiter;
+                assertArrayEquals(DspFrameCodec.encode(limiter), transport.writeProcessing(limiter));
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(fir ? classicLimiter : firLimiter));
+                byte[] crossover = peq.clone();
+                crossover[5] = 9;
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(crossover));
+            }
+        }
+    }
+
     private static void queueIdentity(FakeHandle handle, String version) {
         byte[] name = version.getBytes(StandardCharsets.US_ASCII);
         byte[] payload = new byte[name.length + 4];

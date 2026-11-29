@@ -63,6 +63,14 @@ public interface DspUsbTransport extends AutoCloseable {
         throw new IllegalArgumentException("Out8 gain writes are unavailable on this USB transport");
     }
 
+    /** True after a supported DSP408 or FIR408 identity reply on a selected HID endpoint. */
+    default boolean supportsProcessingWrites() { return false; }
+
+    /** Sends one validated PEQ, gate, compressor or limiter record. The caller checks ACK and device readback. */
+    default byte[] writeProcessing(byte[] payload) throws IOException {
+        throw new IllegalArgumentException("Checked processing writes are unavailable on this USB transport");
+    }
+
     /** Endpoint for a checked Mini link plan after an exact firmware identity reply. */
     default Optional<String> miniLinkEndpoint() {
         return Optional.empty();

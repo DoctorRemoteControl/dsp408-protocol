@@ -18,18 +18,20 @@ final class UsbReportTransport implements DspUsbTransport {
     private static final int READ_SLICE_MS = 25;
 
     private static final byte[] VERIFIED_ID = OUT8_GAIN_FIRMWARE.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] CLASSIC_ID = "DSP408 V0104".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_ID = "4x4MINI V010".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_PRO_ID = "4x4MINIPRO V010".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_GAIN_RAW = 400;
 
     private final ReentrantLock io = new ReentrantLock(true);
-    private enum WriteScope { SESSION, OUT8_GAIN, MINI_LINK }
+    private enum WriteScope { SESSION, OUT8_GAIN, MINI_LINK, PROCESSING }
 
     private final boolean gainWritesSupported;
     private final String linkEndpoint;
     private HidHandle handle;
     private boolean identityRequested;
     private boolean gainFirmwareConfirmed;
+    private boolean classicFirmwareConfirmed;
     private boolean miniFirmwareConfirmed;
 
     UsbReportTransport(HidHandle handle) {
@@ -69,6 +71,21 @@ final class UsbReportTransport implements DspUsbTransport {
     }
 
     @Override
+    public boolean supportsProcessingWrites() {
+        io.lock();
+        try {
+            return linkEndpoint != null && (gainFirmwareConfirmed || classicFirmwareConfirmed);
+        } finally {
+            io.unlock();
+        }
+    }
+
+    @Override
+    public byte[] writeProcessing(byte[] payload) throws IOException {
+        return writeReport(payload.clone(), WriteScope.PROCESSING);
+    }
+
+    @Override
     public Optional<String> miniLinkEndpoint() {
         io.lock();
         try {
@@ -97,6 +114,10 @@ final class UsbReportTransport implements DspUsbTransport {
         byte[] frame = DspFrameCodec.encode(payload);
         io.lock();
         try {
+            if (scope == WriteScope.PROCESSING && (!supportsProcessingWrites()
+                    || !UsbProcessingCommand.valid(payload, gainFirmwareConfirmed))) {
+                throw new IllegalArgumentException("Invalid processing edit for the connected DSP USB profile");
+            }
             if (scope == WriteScope.OUT8_GAIN && !gainFirmwareConfirmed) {
                 throw new IllegalArgumentException("USB Out8 gain requires a confirmed FIR408 V0113P identity");
             }
@@ -107,6 +128,7 @@ final class UsbReportTransport implements DspUsbTransport {
             if (payload[3] == 0x10 || payload[3] == 0x13) {
                 identityRequested = payload[3] == 0x13;
                 gainFirmwareConfirmed = false;
+                classicFirmwareConfirmed = false;
                 miniFirmwareConfirmed = false;
             }
             return frame;
@@ -149,6 +171,7 @@ final class UsbReportTransport implements DspUsbTransport {
         if (reply[3] == 0x13) {
             identityRequested = false;
             gainFirmwareConfirmed = matchesIdentity(reply, VERIFIED_ID);
+            classicFirmwareConfirmed = matchesIdentity(reply, CLASSIC_ID);
             miniFirmwareConfirmed = matchesIdentity(reply, MINI_ID) || matchesIdentity(reply, MINI_PRO_ID);
         }
     }
@@ -206,6 +229,7 @@ final class UsbReportTransport implements DspUsbTransport {
                 handle = null;
                 identityRequested = false;
                 gainFirmwareConfirmed = false;
+                classicFirmwareConfirmed = false;
                 miniFirmwareConfirmed = false;
                 current.close();
             }
