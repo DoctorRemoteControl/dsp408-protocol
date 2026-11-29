@@ -115,7 +115,8 @@ final class UsbReportTransport implements DspUsbTransport {
         io.lock();
         try {
             if (scope == WriteScope.PROCESSING && (!supportsProcessingWrites()
-                    || !UsbProcessingCommand.valid(payload, gainFirmwareConfirmed))) {
+                    || !UsbProcessingCommand.valid(payload, gainFirmwareConfirmed)
+                    || payload[3] == 0x34 && !gainWritesSupported)) {
                 throw new IllegalArgumentException("Invalid processing edit for the connected DSP USB profile");
             }
             if (scope == WriteScope.OUT8_GAIN && !gainFirmwareConfirmed) {

@@ -214,6 +214,35 @@ class DspUsbTransportTest {
         }
     }
 
+    @Test
+    void firGainAcceptsAllPhysicalSelectorsOnlyOnTheConfirmedLinuxEndpoint() throws Exception {
+        for (boolean enabled : new boolean[]{true, false}) {
+            var handle = new FakeHandle();
+            try (var transport = new UsbReportTransport(handle, enabled, "usb:fixture")) {
+                byte[] gain = HEX.parseHex("00010434009001");
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(gain));
+                transport.writePayload(HEX.parseHex("00010113"));
+                queueIdentity(handle, "DSP408 V0104");
+                transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(gain));
+                transport.writePayload(HEX.parseHex("00010113"));
+                queueIdentity(handle, "FIR408 V0113P");
+                transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+                for (int channel = 0; channel < 12; channel++) {
+                    gain[4] = (byte)channel;
+                    assertThrows(IllegalArgumentException.class, () -> transport.writePayload(gain));
+                    if (enabled) assertArrayEquals(DspFrameCodec.encode(gain), transport.writeProcessing(gain));
+                    else assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(gain));
+                }
+                gain[4] = 12;
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(gain));
+                gain[4] = 0;
+                gain[5] += 1;
+                assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(gain));
+            }
+        }
+    }
+
     private static void queueIdentity(FakeHandle handle, String version) {
         byte[] name = version.getBytes(StandardCharsets.US_ASCII);
         byte[] payload = new byte[name.length + 4];

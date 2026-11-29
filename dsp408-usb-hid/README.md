@@ -101,9 +101,9 @@ Windows. In managed mode the equivalent registration body is
 `usbDevice` field for the same Linux path or Windows selector. Existing
 configurations default to TCP. The USB application paths cover
 identification, configuration reads and
-controller metering. On Linux, Raider and Karaf support Out8 gain on FIR408
-V0113P through an explicit write call followed by an ACK check and device
-readback. The regular transport methods accept session and read commands. The typed
+controller metering. On Linux, the Karaf controller supports checked FIR408 V0113P
+gain edits on independent inputs and outputs. Raider retains its explicit Out8
+gain call. Both paths require an ACK and device readback. The regular transport methods accept session and read commands. The typed
 Mini link methods require a reply to the identity request matching exactly
 `4x4MINI V010` or `4x4MINIPRO V010` and a verified HID endpoint. Use
 `miniLinkEndpoint()` to bind a reviewed plan to that endpoint. Call
