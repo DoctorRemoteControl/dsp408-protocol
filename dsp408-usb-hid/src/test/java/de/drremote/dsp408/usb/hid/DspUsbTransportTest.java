@@ -2,8 +2,11 @@ package de.drremote.dsp408.usb.hid;
 
 import de.drremote.dsp408.protocol.DspFrameCodec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -126,6 +129,68 @@ class DspUsbTransportTest {
                     () -> transport.writeOut8Gain(HEX.parseHex("000104340b1301")));
             assertEquals(1, handle.writes);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"4x4MINI V010", "4x4MINIPRO V010"})
+    void miniLinkWritesRequireTheExactRequestedIdentityAndTypedOperation(String firmware) throws Exception {
+        var handle = new FakeHandle();
+        byte[] gain = HEX.parseHex("000104340b1301");
+        byte[] row = HEX.parseHex("0001033b0409");
+        try (var transport = new UsbReportTransport(handle, false, "usb:fixture")) {
+            assertThrows(IllegalArgumentException.class, () -> transport.writePayload(row));
+            assertThrows(IllegalArgumentException.class, () -> transport.writeMiniLinkRow(4, 9));
+            assertThrows(IllegalArgumentException.class, transport::finishMiniLinkEdit);
+            assertEquals(0, handle.writes);
+
+            queueIdentity(handle, firmware);
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.miniLinkEndpoint().isEmpty());
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware + " ");
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.miniLinkEndpoint().isEmpty());
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware);
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertEquals("usb:fixture", transport.miniLinkEndpoint().orElseThrow());
+            assertThrows(IllegalArgumentException.class, () -> transport.writePayload(row));
+            assertThrows(IllegalArgumentException.class, () -> transport.writeOut8Gain(gain));
+            for (int[] bad : new int[][]{{-1, 1}, {8, 1}, {4, 16}, {4, -1}, {4, 8}, {7, 9}}) {
+                assertThrows(IllegalArgumentException.class, () -> transport.writeMiniLinkRow(bad[0], bad[1]));
+            }
+            assertEquals(2, handle.writes);
+            assertArrayEquals(DspFrameCodec.encode(row), transport.writeMiniLinkRow(4, 9));
+            assertArrayEquals(DspFrameCodec.encode(HEX.parseHex("0001033b0700")), transport.writeMiniLinkRow(7, 0));
+            assertArrayEquals(DspFrameCodec.encode(HEX.parseHex("00010112")), transport.finishMiniLinkEdit());
+            assertEquals(5, handle.writes);
+            transport.writePayload(HEX.parseHex("00010110"));
+            assertTrue(transport.miniLinkEndpoint().isEmpty());
+            assertThrows(IllegalArgumentException.class, transport::finishMiniLinkEdit);
+        }
+    }
+
+    @Test
+    void miniLinkWritesStayUnavailableWithoutAStableEndpoint() throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle)) {
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, "4x4MINI V010");
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.miniLinkEndpoint().isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> transport.writeMiniLinkRow(0, 9));
+            assertEquals(1, handle.writes);
+        }
+    }
+
+    private static void queueIdentity(FakeHandle handle, String version) {
+        byte[] name = version.getBytes(StandardCharsets.US_ASCII);
+        byte[] payload = new byte[name.length + 4];
+        payload[0] = 1;
+        payload[2] = (byte) (name.length + 1);
+        payload[3] = 0x13;
+        System.arraycopy(name, 0, payload, 4, name.length);
+        handle.input.add(Arrays.copyOf(DspFrameCodec.encode(payload), 64));
     }
 
     @Test

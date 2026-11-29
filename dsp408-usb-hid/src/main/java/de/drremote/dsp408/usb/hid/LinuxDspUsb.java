@@ -1,9 +1,12 @@
 package de.drremote.dsp408.usb.hid;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -30,9 +33,7 @@ final class LinuxDspUsb {
                 try {
                     var metadata = Files.readAllLines(device.resolve("uevent"));
                     if (!metadata.contains(DSP_ID)) continue;
-                    try (var input = Files.newInputStream(device.resolve("report_descriptor"))) {
-                        if (!Arrays.equals(DESCRIPTOR, input.readNBytes(DESCRIPTOR.length + 1))) continue;
-                    }
+                    if (!validDescriptor(device)) continue;
                     Path path = devices.resolve(entry.getFileName());
                     String name = metadata.stream().filter(line -> line.startsWith("HID_NAME="))
                             .map(line -> line.substring("HID_NAME=".length())).findFirst().orElse("");
@@ -45,6 +46,30 @@ final class LinuxDspUsb {
         }
         result.sort(Comparator.comparing(DspUsbDevice::path));
         return List.copyOf(result);
+    }
+
+    static Optional<String> linkEndpoint(Path classes, DspUsbDevice selected) {
+        try {
+            Path hid = classes.resolve(selected.path().getFileName()).resolve("device").toRealPath();
+            var metadata = Files.readAllLines(hid.resolve("uevent"));
+            if (!metadata.contains(DSP_ID) || !validDescriptor(hid)) return Optional.empty();
+            // The hidraw node and HID instance number can be reassigned. Match the USB interface and any serial.
+            Path usbInterface = hid.getParent();
+            String serial = metadata.stream().filter(line -> line.startsWith("HID_UNIQ="))
+                    .map(line -> line.substring("HID_UNIQ=".length())).findFirst().orElse("");
+            byte[] endpoint = (usbInterface + "\0" + serial).getBytes(StandardCharsets.UTF_8);
+            return Optional.of("usb:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(endpoint)));
+        } catch (IOException ignored) {
+            return Optional.empty();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("The JVM must provide SHA-256", impossible);
+        }
+    }
+
+    private static boolean validDescriptor(Path hid) throws IOException {
+        try (var input = Files.newInputStream(hid.resolve("report_descriptor"))) {
+            return Arrays.equals(DESCRIPTOR, input.readNBytes(DESCRIPTOR.length + 1));
+        }
     }
 
     static DspUsbDevice select(List<DspUsbDevice> devices, Optional<String> selector) throws IOException {

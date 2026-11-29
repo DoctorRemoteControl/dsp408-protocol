@@ -18,21 +18,32 @@ final class UsbReportTransport implements DspUsbTransport {
     private static final int READ_SLICE_MS = 25;
 
     private static final byte[] VERIFIED_ID = OUT8_GAIN_FIRMWARE.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MINI_ID = "4x4MINI V010".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] MINI_PRO_ID = "4x4MINIPRO V010".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_GAIN_RAW = 400;
 
     private final ReentrantLock io = new ReentrantLock(true);
+    private enum WriteScope { SESSION, OUT8_GAIN, MINI_LINK }
+
     private final boolean gainWritesSupported;
+    private final String linkEndpoint;
     private HidHandle handle;
     private boolean identityRequested;
     private boolean gainFirmwareConfirmed;
+    private boolean miniFirmwareConfirmed;
 
     UsbReportTransport(HidHandle handle) {
         this(handle, true);
     }
 
     UsbReportTransport(HidHandle handle, boolean gainWritesSupported) {
+        this(handle, gainWritesSupported, null);
+    }
+
+    UsbReportTransport(HidHandle handle, boolean gainWritesSupported, String linkEndpoint) {
         this.handle = handle;
         this.gainWritesSupported = gainWritesSupported;
+        this.linkEndpoint = linkEndpoint;
     }
 
     /** Writes one HID report and returns the unpadded DSP frame for logging. */
@@ -40,7 +51,7 @@ final class UsbReportTransport implements DspUsbTransport {
     public byte[] writePayload(byte[] payload) throws IOException {
         payload = payload.clone();
         validateSessionOrReadPayload(payload);
-        return writeReport(payload, false);
+        return writeReport(payload, WriteScope.SESSION);
     }
 
     @Override
@@ -54,20 +65,49 @@ final class UsbReportTransport implements DspUsbTransport {
                 || (Byte.toUnsignedInt(command[5]) | Byte.toUnsignedInt(command[6]) << 8) > MAX_GAIN_RAW) {
             throw new IllegalArgumentException("Expected the verified Out8 gain command");
         }
-        return writeReport(command, true);
+        return writeReport(command, WriteScope.OUT8_GAIN);
     }
 
-    private byte[] writeReport(byte[] payload, boolean gain) throws IOException {
+    @Override
+    public Optional<String> miniLinkEndpoint() {
+        io.lock();
+        try {
+            return miniFirmwareConfirmed ? Optional.ofNullable(linkEndpoint) : Optional.empty();
+        } finally {
+            io.unlock();
+        }
+    }
+
+    @Override
+    public byte[] writeMiniLinkRow(int selector, int mask) throws IOException {
+        int self = 1 << (selector & 3);
+        if (selector < 0 || selector >= 8 || mask < 0 || mask >= 16
+                || (mask != 0 && ((mask & self) == 0 || (mask & (self - 1)) != 0))) {
+            throw new IllegalArgumentException("Invalid Mini link selector or role mask");
+        }
+        return writeReport(new byte[]{0, 1, 3, 0x3B, (byte) selector, (byte) mask}, WriteScope.MINI_LINK);
+    }
+
+    @Override
+    public byte[] finishMiniLinkEdit() throws IOException {
+        return writeReport(new byte[]{0, 1, 1, 0x12}, WriteScope.MINI_LINK);
+    }
+
+    private byte[] writeReport(byte[] payload, WriteScope scope) throws IOException {
         byte[] frame = DspFrameCodec.encode(payload);
         io.lock();
         try {
-            if (gain && !gainFirmwareConfirmed) {
+            if (scope == WriteScope.OUT8_GAIN && !gainFirmwareConfirmed) {
                 throw new IllegalArgumentException("USB Out8 gain requires a confirmed FIR408 V0113P identity");
+            }
+            if (scope == WriteScope.MINI_LINK && (!miniFirmwareConfirmed || linkEndpoint == null)) {
+                throw new IllegalArgumentException("USB link writes require a confirmed Mini identity and endpoint");
             }
             requireOpen().write(Arrays.copyOf(frame, REPORT_SIZE));
             if (payload[3] == 0x10 || payload[3] == 0x13) {
                 identityRequested = payload[3] == 0x13;
                 gainFirmwareConfirmed = false;
+                miniFirmwareConfirmed = false;
             }
             return frame;
         } catch (IOException error) {
@@ -108,8 +148,13 @@ final class UsbReportTransport implements DspUsbTransport {
     private void recordIdentity(byte[] reply) {
         if (reply[3] == 0x13) {
             identityRequested = false;
-            gainFirmwareConfirmed = Arrays.equals(reply, 4, reply.length, VERIFIED_ID, 0, VERIFIED_ID.length);
+            gainFirmwareConfirmed = matchesIdentity(reply, VERIFIED_ID);
+            miniFirmwareConfirmed = matchesIdentity(reply, MINI_ID) || matchesIdentity(reply, MINI_PRO_ID);
         }
+    }
+
+    private static boolean matchesIdentity(byte[] reply, byte[] version) {
+        return Arrays.equals(reply, 4, reply.length, version, 0, version.length);
     }
 
     private static Optional<DecodedFrame> decodeReport(byte[] report, int count) {
@@ -161,6 +206,7 @@ final class UsbReportTransport implements DspUsbTransport {
                 handle = null;
                 identityRequested = false;
                 gainFirmwareConfirmed = false;
+                miniFirmwareConfirmed = false;
                 current.close();
             }
         } finally {

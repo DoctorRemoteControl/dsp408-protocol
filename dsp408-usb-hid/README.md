@@ -103,8 +103,13 @@ configurations default to TCP. The USB application paths cover
 identification, configuration reads and
 controller metering. On Linux, Raider and Karaf support Out8 gain on FIR408
 V0113P through an explicit write call followed by an ACK check and device
-readback. The Windows backend supports read workflows.
-The regular transport methods accept session and read commands.
+readback. The regular transport methods accept session and read commands. The typed
+Mini link methods require a reply to the identity request matching exactly
+`4x4MINI V010` or `4x4MINIPRO V010` and a verified HID endpoint. Use
+`miniLinkEndpoint()` to bind a reviewed plan to that endpoint. Call
+`writeMiniLinkRow(selector, mask)` for each approved row and
+`finishMiniLinkEdit()` for completion. The caller verifies all ACKs, both
+link banks, the active preset and the full addressed configuration.
 
 Linux bench tests confirmed configuration reads on DSP408 V0104 and FIR408
 V0113P. Windows CI checks that HIDAPI loads and enumeration completes.

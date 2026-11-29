@@ -31,10 +31,14 @@ public interface DspUsbTransport extends AutoCloseable {
     static DspUsbTransport open(Optional<String> selector) throws IOException {
         if (isWindowsHost()) {
             var device = WindowsDspUsb.select(HidApiHandle.enumerateWindows(), selector);
-            return new UsbReportTransport(HidApiHandle.openWindows(device), false);
+            return new UsbReportTransport(HidApiHandle.openWindows(device), false, "usb:" + device.selector());
         }
         var device = LinuxDspUsb.select(listDevices(), selector);
-        return new UsbReportTransport(HidApiHandle.open(device));
+        var sysfs = Path.of("/sys/class/hidraw");
+        var endpoint = LinuxDspUsb.linkEndpoint(sysfs, device);
+        var handle = HidApiHandle.open(device);
+        var confirmed = LinuxDspUsb.linkEndpoint(sysfs, device);
+        return new UsbReportTransport(handle, true, endpoint.equals(confirmed) ? endpoint.orElse(null) : null);
     }
 
     static boolean isWindowsHost() {
@@ -57,6 +61,21 @@ public interface DspUsbTransport extends AutoCloseable {
     /** Sends the bench-confirmed gain command. The caller owns ACK and fresh readback. */
     default byte[] writeOut8Gain(byte[] payload) throws IOException {
         throw new IllegalArgumentException("Out8 gain writes are unavailable on this USB transport");
+    }
+
+    /** Endpoint for a checked Mini link plan after an exact firmware identity reply. */
+    default Optional<String> miniLinkEndpoint() {
+        return Optional.empty();
+    }
+
+    /** Sends one checked Mini link row. The caller verifies the ACK and both channel banks. */
+    default byte[] writeMiniLinkRow(int selector, int mask) throws IOException {
+        throw new IllegalArgumentException("Mini link writes are unavailable on this USB transport");
+    }
+
+    /** Sends the checked Mini link completion command. The caller verifies the ACK and fresh configuration. */
+    default byte[] finishMiniLinkEdit() throws IOException {
+        throw new IllegalArgumentException("Mini link writes are unavailable on this USB transport");
     }
 
     /** Reads one checksum-valid DSP reply or returns empty when the deadline expires. */
