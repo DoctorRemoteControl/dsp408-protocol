@@ -5,6 +5,12 @@ Karaf bundle for Linux and Windows. The Linux backend uses hidraw and the
 Windows backend uses the bundled Windows HIDAPI DLL. Both exchange complete
 DSP frames with the shared `dsp408-protocol` codec.
 
+For a standalone protocol checkout, run the [Maven install commands](../README.md#building).
+The module bundles hid4java 0.8.0 and uses JNA 5.17.0. Linux bench tests confirmed
+configuration reads on DSP408 V0104 and FIR408 V0113P. Windows CI checks that the
+native library loads and enumeration completes. A physical DSP exchange under
+native Windows remains unverified.
+
 ## Bundled Windows library
 
 The Windows DLLs use [HIDAPI 0.16.0](https://github.com/libusb/hidapi/releases/tag/hidapi-0.16.0).
@@ -44,15 +50,6 @@ The ARM64 link also includes LLVM compiler-rt's `__chkstk` builtin. The JAR
 includes its license as `META-INF/LICENSE-HIDAPI-ARM64-LLVM-COMPILER-RT.txt`.
 [LLVM compiler-rt license at the toolchain revision](https://github.com/llvm/llvm-project/blob/5b10d2d74929eae78912771222c9855af97496f4/compiler-rt/LICENSE.TXT)
 
-Build from the DSP408 workspace with the Maven reactor. From the root of a
-standalone protocol checkout, install the protocol and USB artifacts in this
-order.
-
-```sh
-mvn -B -ntp install
-mvn -B -ntp -f dsp408-usb-hid/pom.xml install
-```
-
 ## Java use
 
 ```java
@@ -85,14 +82,17 @@ to its pending exchange. Encoded frames fit in one 64-byte report.
 
 ## Raider and Karaf
 
-From the [Raider checkout](https://github.com/DoctorRemoteControl/dsp-raider)
-after building it with Java 21 and Maven, run these commands.
+After building Raider, run these commands from its checkout. [Raider quick start](https://github.com/DoctorRemoteControl/DSP408-Raider#quick-start-without-a-dsp)
 
 ```sh
 java -jar target/dsp-raider.jar usb-devices
 java -jar target/dsp-raider.jar identify --transport usb
 java -jar target/dsp-raider.jar dump --transport usb --out snapshot.json
 ```
+
+`identify` and `dump` use the HID interface for active session and read
+requests. For a raw USB recording, use a USB capture tool and decode the
+saved file. [Raider capture guide](https://github.com/DoctorRemoteControl/DSP408-Raider/blob/main/docs/USB-CAPTURE.md)
 
 Set `dsp.transport=usb` in static Karaf configuration. Enter the optional
 `dsp.usb.device` as a local hidraw path on Linux or a `hid:` selector on
@@ -110,7 +110,3 @@ Mini link methods require a reply to the identity request matching exactly
 `writeMiniLinkRow(selector, mask)` for each approved row and
 `finishMiniLinkEdit()` for completion. The caller verifies all ACKs, both
 link banks, the active preset and the full addressed configuration.
-
-Linux bench tests confirmed configuration reads on DSP408 V0104 and FIR408
-V0113P. Windows CI checks that HIDAPI loads and enumeration completes.
-An exchange with an attached DSP under native Windows remains unverified.
