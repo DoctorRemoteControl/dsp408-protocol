@@ -8,6 +8,12 @@ metadata. Use `dsp408-usb-hid` to exchange DSP frames over USB HID on Linux and
 Windows. Applications supply the device connection workflow and firmware-specific
 parameter catalogs. [USB transport](dsp408-usb-hid/README.md)
 
+**Mini and Mini Pro over USB.** Java applications use `DspUsbTransport` to
+exchange HID frames with devices that identify as `4x4MINI V010` or
+`4x4MINIPRO V010`. The application selects the configuration layout from
+the returned identity. For a USB snapshot or capture analysis, start with
+[DSP Raider](https://github.com/DoctorRemoteControl/DSP408-Raider#read-or-capture-a-live-device).
+
 ## Building
 
 Install both modules with JDK 21 and Maven before building a standalone
