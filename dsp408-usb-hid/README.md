@@ -111,4 +111,9 @@ Mini link methods require a reply to the identity request matching exactly
 `finishMiniLinkEdit()` for completion. The caller verifies all ACKs, both
 link banks, the active preset and the full addressed configuration.
 
+`supportsPresetWrites()` checks the selected HID endpoint and its exact firmware
+identity. `writePreset()` validates the addressed recall, name and store payloads
+and the model's preset slot bounds. The caller verifies the acknowledgements,
+active slot, directory and configuration readback.
+
 On a selected HID endpoint, `supportsProcessingWrites()` follows the exact DSP408 V0104 or FIR408 V0113P identity reply. `writeProcessing` validates the target, opcode, record format and raw value ranges before sending one PEQ band, input gate, model-specific compressor or output limiter. FIR408 V0113P also supports individual output HP/LP records with the stored Q byte and FIR/IIR output mode changes. Callers own the reviewed settings revision, link checks, acknowledgement and fresh device readback. These edits have been exercised on simulated HID reports.

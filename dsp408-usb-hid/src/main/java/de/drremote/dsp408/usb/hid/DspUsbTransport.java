@@ -55,6 +55,11 @@ public interface DspUsbTransport extends AutoCloseable {
         UsbReportTransport.validateSessionOrReadPayload(payload);
     }
 
+    /** Number of native user slots for an exact, addressed USB identity reply. */
+    static int presetSlotCount(byte[] identity) {
+        return UsbReportTransport.presetSlotCount(identity);
+    }
+
     /** Writes a supported session or read request and returns the unpadded DSP frame. */
     byte[] writePayload(byte[] payload) throws IOException;
 
@@ -69,6 +74,14 @@ public interface DspUsbTransport extends AutoCloseable {
     /** Sends one validated FIR gain (Linux), output crossover, FIR/IIR mode, PEQ or dynamics record. The caller checks ACK and device readback. */
     default byte[] writeProcessing(byte[] payload) throws IOException {
         throw new IllegalArgumentException("Checked processing writes are unavailable on this USB transport");
+    }
+
+    /** True after a supported preset firmware identity reply on a selected HID endpoint. */
+    default boolean supportsPresetWrites() { return false; }
+
+    /** Sends a checked native preset recall, name or store request. The caller verifies the reply and the live settings. */
+    default byte[] writePreset(byte[] payload) throws IOException {
+        throw new IllegalArgumentException("Checked preset writes are unavailable on this USB transport");
     }
 
     /** Endpoint for a checked Mini link plan after an exact firmware identity reply. */

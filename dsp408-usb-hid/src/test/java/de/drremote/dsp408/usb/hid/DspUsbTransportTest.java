@@ -183,6 +183,69 @@ class DspUsbTransportTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"4x4MINI V010", "4x4MINIPRO V010"})
+    void checkedMiniPresetsEnforceIdentityAddressAndSlotBounds(String firmware) throws Exception {
+        var handle = new FakeHandle();
+        byte[] recall = HEX.parseHex("000102201e");
+        byte[] store = HEX.parseHex("000102211e");
+        byte[] name = HEX.parseHex("00010f264e616d6520202020202020202020");
+        try (var transport = new UsbReportTransport(handle, false, "usb:fixture")) {
+            assertFalse(transport.supportsPresetWrites());
+            assertThrows(IllegalArgumentException.class, () -> transport.writePreset(recall));
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware);
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.supportsPresetWrites());
+            for (byte[] valid : List.of(recall, store, name, HEX.parseHex("0001022000"))) {
+                assertThrows(IllegalArgumentException.class, () -> transport.writePayload(valid));
+                assertArrayEquals(DspFrameCodec.encode(valid), transport.writePreset(valid));
+            }
+            for (String invalid : List.of("000102201f", "0001022100", "000202211e", "00010226ff", "00010112")) {
+                assertThrows(IllegalArgumentException.class, () -> transport.writePreset(HEX.parseHex(invalid)));
+            }
+            assertEquals(5, handle.writes);
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware + " ");
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertFalse(transport.supportsPresetWrites());
+            assertThrows(IllegalArgumentException.class, () -> transport.writePreset(store));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"DSP204 V0104 ", "DSP204 V0104P", "DSP206 V0104 ", "DSP206 V0104P",
+            "DSP408 V0104 ", "DSP408 V0104P"})
+    void checkedClassicUsbPresetsEndAtUserSlotTwenty(String firmware) throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle, false, "usb:fixture")) {
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware);
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.supportsPresetWrites());
+            byte[] selection = HEX.parseHex("0001022114");
+            assertArrayEquals(DspFrameCodec.encode(selection), transport.writePreset(selection));
+            assertThrows(IllegalArgumentException.class, () -> transport.writePreset(HEX.parseHex("0001022115")));
+            assertThrows(IllegalArgumentException.class, () -> transport.writePreset(HEX.parseHex("000102211e")));
+            assertEquals(2, handle.writes);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FIR408 V0113P", "FIR408 V0115P"})
+    void checkedFirUsbPresetsEndAtUserSlotNineteen(String firmware) throws Exception {
+        var handle = new FakeHandle();
+        try (var transport = new UsbReportTransport(handle, false, "usb:fixture")) {
+            transport.writePayload(HEX.parseHex("00010113"));
+            queueIdentity(handle, firmware);
+            transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
+            assertTrue(transport.supportsPresetWrites());
+            byte[] selection = HEX.parseHex("0001022113");
+            assertArrayEquals(DspFrameCodec.encode(selection), transport.writePreset(selection));
+            assertThrows(IllegalArgumentException.class, () -> transport.writePreset(HEX.parseHex("0001022114")));
+        }
+    }
+
     @Test
     void checkedProcessingMatchesTheRequestedIdentityAndRecordShape() throws Exception {
         byte[] peq = HEX.parseHex("00010a330b087800aa00150001");

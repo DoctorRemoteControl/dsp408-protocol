@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -18,14 +19,18 @@ final class UsbReportTransport implements DspUsbTransport {
     private static final int READ_SLICE_MS = 25;
 
     private static final byte[] VERIFIED_ID = OUT8_GAIN_FIRMWARE.getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] FIR_V0115P_ID = "FIR408 V0115P".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CLASSIC_ID = "DSP408 V0104".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] PADDED_CLASSIC_ID = "DSP408 V0104 ".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_ID = "4x4MINI V010".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_PRO_ID = "4x4MINIPRO V010".getBytes(StandardCharsets.US_ASCII);
+    private static final List<byte[]> CLASSIC_PRESET_IDS = List.of("DSP204 V0104 ", "DSP204 V0104P",
+            "DSP206 V0104 ", "DSP206 V0104P", "DSP408 V0104 ", "DSP408 V0104P").stream()
+            .map(version -> version.getBytes(StandardCharsets.US_ASCII)).toList();
     private static final int MAX_GAIN_RAW = 400;
 
     private final ReentrantLock io = new ReentrantLock(true);
-    private enum WriteScope { SESSION, OUT8_GAIN, MINI_LINK, PROCESSING }
+    private enum WriteScope { SESSION, OUT8_GAIN, MINI_LINK, PROCESSING, PRESET }
 
     private final boolean gainWritesSupported;
     private final String linkEndpoint;
@@ -34,6 +39,7 @@ final class UsbReportTransport implements DspUsbTransport {
     private boolean gainFirmwareConfirmed;
     private boolean classicFirmwareConfirmed;
     private boolean miniFirmwareConfirmed;
+    private int writablePresetSlots;
 
     UsbReportTransport(HidHandle handle) {
         this(handle, true);
@@ -87,6 +93,32 @@ final class UsbReportTransport implements DspUsbTransport {
     }
 
     @Override
+    public boolean supportsPresetWrites() {
+        io.lock();
+        try {
+            return linkEndpoint != null && writablePresetSlots > 0;
+        } finally {
+            io.unlock();
+        }
+    }
+
+    @Override
+    public byte[] writePreset(byte[] payload) throws IOException {
+        return writeReport(payload.clone(), WriteScope.PRESET);
+    }
+
+    private boolean validPresetWrite(byte[] payload) {
+        if (!supportsPresetWrites() || payload.length < 4 || payload[0] != 0 || payload[1] != 1
+                || Byte.toUnsignedInt(payload[2]) != payload.length - 3) return false;
+        return switch (payload[3]) {
+            case 0x20 -> payload.length == 5 && Byte.toUnsignedInt(payload[4]) <= writablePresetSlots;
+            case 0x21 -> payload.length == 5 && Byte.toUnsignedInt(payload[4]) <= writablePresetSlots && payload[4] != 0;
+            case 0x26 -> payload.length == 18;
+            default -> false;
+        };
+    }
+
+    @Override
     public Optional<String> miniLinkEndpoint() {
         io.lock();
         try {
@@ -126,12 +158,16 @@ final class UsbReportTransport implements DspUsbTransport {
             if (scope == WriteScope.MINI_LINK && (!miniFirmwareConfirmed || linkEndpoint == null)) {
                 throw new IllegalArgumentException("USB link writes require a confirmed Mini identity and endpoint");
             }
+            if (scope == WriteScope.PRESET && !validPresetWrite(payload)) {
+                throw new IllegalArgumentException("Invalid preset command for the connected DSP USB profile");
+            }
             requireOpen().write(Arrays.copyOf(frame, REPORT_SIZE));
             if (payload[3] == 0x10 || payload[3] == 0x13) {
                 identityRequested = payload[3] == 0x13;
                 gainFirmwareConfirmed = false;
                 classicFirmwareConfirmed = false;
                 miniFirmwareConfirmed = false;
+                writablePresetSlots = 0;
             }
             return frame;
         } catch (IOException error) {
@@ -175,7 +211,17 @@ final class UsbReportTransport implements DspUsbTransport {
             gainFirmwareConfirmed = matchesIdentity(reply, VERIFIED_ID);
             classicFirmwareConfirmed = matchesIdentity(reply, CLASSIC_ID) || matchesIdentity(reply, PADDED_CLASSIC_ID);
             miniFirmwareConfirmed = matchesIdentity(reply, MINI_ID) || matchesIdentity(reply, MINI_PRO_ID);
+            writablePresetSlots = presetSlotCount(reply);
         }
+    }
+
+    static int presetSlotCount(byte[] reply) {
+        if (reply == null || reply.length < 4 || reply[0] != 1 || reply[1] != 0
+                || Byte.toUnsignedInt(reply[2]) != reply.length - 3 || reply[3] != 0x13) return 0;
+        if (matchesIdentity(reply, MINI_ID) || matchesIdentity(reply, MINI_PRO_ID)) return 30;
+        if (CLASSIC_PRESET_IDS.stream().anyMatch(version -> matchesIdentity(reply, version))) return 20;
+        if (matchesIdentity(reply, VERIFIED_ID) || matchesIdentity(reply, FIR_V0115P_ID)) return 19;
+        return 0;
     }
 
     private static boolean matchesIdentity(byte[] reply, byte[] version) {
@@ -233,6 +279,7 @@ final class UsbReportTransport implements DspUsbTransport {
                 gainFirmwareConfirmed = false;
                 classicFirmwareConfirmed = false;
                 miniFirmwareConfirmed = false;
+                writablePresetSlots = 0;
                 current.close();
             }
         } finally {
