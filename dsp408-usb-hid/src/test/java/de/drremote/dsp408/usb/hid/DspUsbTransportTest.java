@@ -191,13 +191,14 @@ class DspUsbTransportTest {
         var handle = new FakeHandle();
         try (var transport = new UsbReportTransport(handle, true, "usb:fixture")) {
             assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(peq));
-            for (String firmware : List.of("FIR408 V0113P", "DSP408 V0104", "FIR408 V0115P")) {
+            for (String firmware : List.of("FIR408 V0113P", "DSP408 V0104", "DSP408 V0104 ",
+                    "FIR408 V0115P", "DSP408 V0104P", "DSP408 V0104  ")) {
                 transport.writePayload(HEX.parseHex("00010113"));
                 queueIdentity(handle, firmware);
                 transport.readFrame(Duration.ofSeconds(1)).orElseThrow();
                 boolean fir = firmware.equals("FIR408 V0113P");
                 assertThrows(IllegalArgumentException.class, () -> transport.writePayload(peq));
-                if (firmware.equals("FIR408 V0115P")) {
+                if (!fir && !firmware.equals("DSP408 V0104") && !firmware.equals("DSP408 V0104 ")) {
                     assertFalse(transport.supportsProcessingWrites());
                     assertThrows(IllegalArgumentException.class, () -> transport.writeProcessing(peq));
                     continue;

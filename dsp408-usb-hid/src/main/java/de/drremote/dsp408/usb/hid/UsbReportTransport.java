@@ -19,6 +19,7 @@ final class UsbReportTransport implements DspUsbTransport {
 
     private static final byte[] VERIFIED_ID = OUT8_GAIN_FIRMWARE.getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CLASSIC_ID = "DSP408 V0104".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] PADDED_CLASSIC_ID = "DSP408 V0104 ".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_ID = "4x4MINI V010".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] MINI_PRO_ID = "4x4MINIPRO V010".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_GAIN_RAW = 400;
@@ -172,7 +173,7 @@ final class UsbReportTransport implements DspUsbTransport {
         if (reply[3] == 0x13) {
             identityRequested = false;
             gainFirmwareConfirmed = matchesIdentity(reply, VERIFIED_ID);
-            classicFirmwareConfirmed = matchesIdentity(reply, CLASSIC_ID);
+            classicFirmwareConfirmed = matchesIdentity(reply, CLASSIC_ID) || matchesIdentity(reply, PADDED_CLASSIC_ID);
             miniFirmwareConfirmed = matchesIdentity(reply, MINI_ID) || matchesIdentity(reply, MINI_PRO_ID);
         }
     }
